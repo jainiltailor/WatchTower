@@ -27,6 +27,27 @@ public class CheckSchedulerTests
         Assert.InRange(checker.Completed("slow"), 2, 4);
     }
 
+    // JK's part: one target that hangs must not stop the others being checked on time.
+    [Fact]
+    public async Task A_slow_target_does_not_delay_the_others()
+    {
+        // "slow" takes 5 seconds per check; "fast" answers at once and is due every 100 ms.
+        var checker = new FakeChecker(new Dictionary<string, TimeSpan>
+        {
+            ["slow"] = TimeSpan.FromSeconds(5),
+            ["fast"] = TimeSpan.Zero,
+        });
+        var scheduler = Scheduler([Every("slow", 100), Every("fast", 100)], checker);
+
+        await scheduler.StartAsync(CancellationToken.None);
+        await Task.Delay(1000);
+        await scheduler.StopAsync(CancellationToken.None);
+
+        // In one second "fast" is due about 10 times. If it waited behind "slow" it would not have finished once.
+        Assert.True(checker.Completed("fast") >= 7, $"fast was checked {checker.Completed("fast")} times");
+        Assert.Equal(0, checker.Completed("slow"));
+    }
+
     [Fact]
     public async Task Every_result_goes_to_every_sink()
     {
