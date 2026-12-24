@@ -9,8 +9,18 @@ namespace WatchTower.Monitoring;
 /// </summary>
 public sealed class MetricsRecorder : ICheckResultSink
 {
-    /// <summary>Response-time buckets in seconds: prometheus-net's defaults for now.</summary>
-    public static readonly double[] DurationBuckets = Histogram.ExponentialBuckets(0.005, 2, 12);
+    /// <summary>
+    /// Response-time buckets in seconds (JK's choice). Prometheus can only estimate percentiles between
+    /// bucket edges, so the edges sit where decisions are made:
+    /// <list type="bullet">
+    /// <item>0.05 to 0.25: a healthy API on the same network answers in tens of milliseconds;</item>
+    /// <item>0.5 and 1: the slow-response alert fires when the 95th percentile passes 1 second;</item>
+    /// <item>2.5 and 5: slow but still answering, up to the default 5-second timeout;</item>
+    /// <item>10: the longest timeout a target may set in the sample config.</item>
+    /// </list>
+    /// Nine buckets per target keeps the number of time series small.
+    /// </summary>
+    public static readonly double[] DurationBuckets = [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10];
 
     private readonly Gauge up;
     private readonly Histogram duration;

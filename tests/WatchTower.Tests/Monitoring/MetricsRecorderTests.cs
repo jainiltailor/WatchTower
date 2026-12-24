@@ -40,6 +40,20 @@ public partial class MetricsRecorderTests
     }
 
     [Fact]
+    public async Task Has_a_bucket_edge_at_the_one_second_alert_threshold()
+    {
+        var registry = Metrics.NewCustomRegistry();
+        var recorder = new MetricsRecorder(registry, [Api]);
+        recorder.Record(CheckResult.Success(Api, TimeSpan.FromMilliseconds(800), 200));
+
+        var text = await ExportAsync(registry);
+
+        Assert.Contains("watchtower_check_duration_seconds_bucket{target=\"api\",le=\"1\"} 1", text);
+        Assert.Contains("watchtower_check_duration_seconds_bucket{target=\"api\",le=\"0.5\"} 0", text);
+        Assert.Equal([0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10], MetricsRecorder.DurationBuckets);
+    }
+
+    [Fact]
     public async Task Every_failure_counter_starts_at_zero()
     {
         var registry = Metrics.NewCustomRegistry();
