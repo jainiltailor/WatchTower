@@ -1,13 +1,39 @@
 using WatchTower;
+using WatchTower.Checks;
 
 if (VersionCommand.TryRun(args, Console.Out))
 {
-    return;
+    return 0;
 }
 
-// The web host will serve /metrics and /healthz (Task 4) and run the checks in the background (Task 3).
 var builder = WebApplication.CreateBuilder(args);
+
+// The targets file path is relative to the folder WatchTower is started from.
+// Change it with --WatchTower:TargetsFile=path or the WatchTower__TargetsFile environment variable.
+var targetsFile = builder.Configuration["WatchTower:TargetsFile"] ?? "config/targets.yaml";
+builder.Services.AddWatchTowerChecks(targetsFile);
+
+// HttpClient logs every request at Information level; checks are logged by WatchTower itself instead.
+builder.Logging.AddFilter("System.Net.Http.HttpClient", LogLevel.Warning);
+
 var app = builder.Build();
 
-app.Logger.LogInformation("WatchTower {Version} started", VersionCommand.Version);
-app.Run();
+try
+{
+    if (OnceCommand.IsRequested(args))
+    {
+        return await OnceCommand.RunAsync(app.Services, Console.Out);
+    }
+
+    // Load the targets now, so a bad file stops WatchTower at startup with a clear message.
+    var targets = app.Services.GetRequiredService<IReadOnlyList<Target>>();
+    app.Logger.LogInformation("WatchTower {Version} started with {Count} target(s)", VersionCommand.Version, targets.Count);
+}
+catch (TargetsFileException ex)
+{
+    Console.Error.WriteLine(ex.Message);
+    return 2;
+}
+
+await app.RunAsync();
+return 0;

@@ -4,6 +4,8 @@
     <!-- The executable is called watchtower, so the command is "watchtower" plus its options. -->
     <AssemblyName>watchtower</AssemblyName>
     <RootNamespace>WatchTower</RootNamespace>
+    <!-- "dotnet run" starts from the repository root, so the default config/targets.yaml is found. -->
+    <RunWorkingDirectory>$(MSBuildProjectDirectory)/../..</RunWorkingDirectory>
   </PropertyGroup>
 
   <ItemGroup>
