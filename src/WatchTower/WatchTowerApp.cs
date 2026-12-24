@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Prometheus;
 using WatchTower.Checks;
 using WatchTower.Monitoring;
@@ -24,6 +26,13 @@ public static class WatchTowerApp
         builder.Services.AddSingleton(registry);
         builder.Services.AddSingleton<ICheckResultSink, MetricsRecorder>();
 
+        // WatchTower's own health: /healthz for liveness, /readyz for readiness.
+        builder.Services.AddSingleton<CheckActivity>();
+        builder.Services.AddSingleton<ICheckResultSink>(sp => sp.GetRequiredService<CheckActivity>());
+        builder.Services.AddHealthChecks()
+            .AddCheck<SchedulerHealthCheck>("scheduler", tags: ["live"])
+            .AddCheck<FirstResultsHealthCheck>("first-results", tags: ["ready"]);
+
         if (!OnceCommand.IsRequested(args))
         {
             builder.Services.AddCheckScheduler();
@@ -40,7 +49,19 @@ public static class WatchTowerApp
 
         // Prometheus reads the metrics here, in its text format.
         app.MapMetrics("/metrics", registry);
+        app.MapHealthChecks("/healthz", HealthOptions("live"));
+        app.MapHealthChecks("/readyz", HealthOptions("ready"));
 
         return app;
     }
+
+    private static HealthCheckOptions HealthOptions(string tag) => new()
+    {
+        Predicate = check => check.Tags.Contains(tag),
+        ResponseWriter = (context, report) => context.Response.WriteAsJsonAsync(new
+        {
+            status = report.Status.ToString(),
+            detail = string.Join("; ", report.Entries.Select(e => e.Value.Description)),
+        }),
+    };
 }
