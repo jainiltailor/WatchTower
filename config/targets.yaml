@@ -1,0 +1,25 @@
+# The websites and APIs WatchTower checks when run on this computer ("dotnet run").
+# SupplyGrid runs at http://localhost:8080 after "docker compose up" in the SupplyGrid folder.
+# The Kubernetes version of this file is in k8s/watchtower/targets.yaml.
+#
+# Each target can set: name, url, method (GET or HEAD), expectedStatus (default 200),
+# mustContain (text the body must contain), interval and timeout (such as 500ms, 15s, 1m).
+
+defaults:
+  interval: 15s
+  timeout: 5s
+
+targets:
+  # SupplyGrid's health endpoint checks the API and its database. It is public: no login needed.
+  - name: supplygrid-health
+    url: http://localhost:8080/health
+
+  # The public product list: proves the API can answer a real request, not just its health check.
+  - name: supplygrid-products
+    url: http://localhost:8080/products
+
+  # A public website, to show WatchTower checks more than one kind of target.
+  - name: example-website
+    url: https://example.com/
+    interval: 30s
+    timeout: 10s
