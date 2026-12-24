@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <!-- The executable is called watchtower, so the command is "watchtower" plus its options. -->
+    <AssemblyName>watchtower</AssemblyName>
+    <RootNamespace>WatchTower</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="WatchTower.Tests" />
+  </ItemGroup>
+
+</Project>

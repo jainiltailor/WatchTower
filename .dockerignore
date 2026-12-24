@@ -1,0 +1,11 @@
+.git/
+.github/
+.milestone/
+.vs/
+**/bin/
+**/obj/
+**/.env
+private/
+tests/
+docs/
+CLAUDE.md
