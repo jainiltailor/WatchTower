@@ -49,6 +49,25 @@ public sealed class HttpCheckerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_page_containing_the_required_text_is_up()
+    {
+        var result = await checker.CheckAsync(TargetFor(website.Url("/ok"), mustContain: "Healthy"), CancellationToken.None);
+
+        Assert.True(result.Up);
+    }
+
+    [Fact]
+    public async Task A_page_without_the_required_text_is_down_even_with_a_200()
+    {
+        var result = await checker.CheckAsync(TargetFor(website.Url("/text/Unhealthy"), mustContain: "Healthy"), CancellationToken.None);
+
+        Assert.False(result.Up);
+        Assert.Equal(FailureReason.MissingText, result.Reason);
+        Assert.Equal(200, result.StatusCode);
+        Assert.Equal("response did not contain 'Healthy'", result.Detail);
+    }
+
+    [Fact]
     public async Task A_page_slower_than_the_timeout_is_a_timeout()
     {
         var result = await checker.CheckAsync(TargetFor(website.Url("/slow/5000"), timeoutMs: 200), CancellationToken.None);

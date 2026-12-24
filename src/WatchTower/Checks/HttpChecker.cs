@@ -33,6 +33,17 @@ public sealed class HttpChecker(IHttpClientFactory httpClientFactory, TimeProvid
                 return CheckResult.Failure(target, elapsed, FailureReason.WrongStatus, $"expected {target.ExpectedStatus}, got {status}", status);
             }
 
+            // JK's part: a 200 is not proof of health. An error page or an empty shell can still return 200,
+            // so a target can also require text that only a working response contains.
+            if (target.MustContain is not null)
+            {
+                var body = await response.Content.ReadAsStringAsync(timeout.Token);
+                if (!body.Contains(target.MustContain, StringComparison.Ordinal))
+                {
+                    return CheckResult.Failure(target, elapsed, FailureReason.MissingText, $"response did not contain '{target.MustContain}'", status);
+                }
+            }
+
             return CheckResult.Success(target, elapsed, status);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)

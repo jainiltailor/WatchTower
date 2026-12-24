@@ -7,6 +7,7 @@ namespace WatchTower.Checks;
 public enum FailureReason
 {
     WrongStatus,
+    MissingText,
     Timeout,
     ConnectionRefused,
     DnsFailure,
@@ -22,6 +23,7 @@ public static class FailureReasons
     public static string ToLabel(this FailureReason reason) => reason switch
     {
         FailureReason.WrongStatus => "wrong_status",
+        FailureReason.MissingText => "missing_text",
         FailureReason.Timeout => "timeout",
         FailureReason.ConnectionRefused => "connection_refused",
         FailureReason.DnsFailure => "dns_failure",
