@@ -14,6 +14,10 @@ prometheus:
     # Collect every 15 seconds and check alert rules just as often: WatchTower checks every 15 seconds.
     scrapeInterval: 15s
     evaluationInterval: 15s
+    # JK's part: keep 7 days of data, because the dashboard shows uptime over the last 7 days.
+    # The size cap stops the data filling the disk first.
+    retention: 7d
+    retentionSize: 2GB
 
 alertmanager:
   service:
@@ -21,6 +25,8 @@ alertmanager:
     nodePort: 30093          # http://localhost:9093
 
 grafana:
+  # JK's part: the chart's built-in dashboards would mostly be empty without the parts turned off below.
+  defaultDashboardsEnabled: false
   service:
     type: NodePort
     nodePort: 30300          # http://localhost:3000, user admin, password GRAFANA_ADMIN_PASSWORD from .env
@@ -28,3 +34,30 @@ grafana:
     dashboards:
       # Load dashboards from labelled ConfigMaps in any namespace (WatchTower's comes in v0.3.0).
       searchNamespace: ALL
+
+# ---------------------------------------------------------------------------------------------------
+# JK's part: turn off what WatchTower does not need. The chart is built to watch a whole production
+# cluster; here it only has to collect WatchTower's metrics, alert on them and show one dashboard.
+# Less running means less memory on a laptop, and fewer targets that can fail.
+
+# kind runs these control-plane parts inside its node and does not publish their metrics, so Prometheus
+# could never reach them: they would only show as failed targets.
+kubeEtcd:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false
+
+# Node and cluster-object metrics feed the chart's own dashboards and rules, which are turned off below.
+nodeExporter:
+  enabled: false
+kubeStateMetrics:
+  enabled: false
+
+# The chart's built-in alert rules are for running a production cluster. WatchTower's own rules (v0.3.0)
+# are the only alerts here, so every email is about a target or about WatchTower itself.
+defaultRules:
+  create: false
