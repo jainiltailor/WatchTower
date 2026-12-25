@@ -75,3 +75,19 @@ jobs:
 
       - name: Validate
         run: terraform validate
+
+  kubernetes:
+    name: Kubernetes manifests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      # Renders k8s/ with kustomize and checks every resource against the Kubernetes API schemas.
+      # Custom resources (such as ServiceMonitor) are checked against the community CRD catalogue.
+      - name: Validate with kubeconform
+        run: |
+          kubectl kustomize k8s | docker run --rm -i ghcr.io/yannh/kubeconform:v0.8.0 \
+            -strict -summary -kubernetes-version 1.35.1 \
+            -schema-location default \
+            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'

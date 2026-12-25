@@ -127,4 +127,11 @@ public class TargetsFileTests
         var targets = TargetsFile.Load(Path.Combine(RepoRoot.Path, "config", "targets.yaml"));
         Assert.Contains(targets, t => t.Name == "supplygrid-health");
     }
+
+    [Fact]
+    public void The_kubernetes_config_file_is_valid()
+    {
+        var targets = TargetsFile.Load(Path.Combine(RepoRoot.Path, "k8s", "watchtower", "targets.yaml"));
+        Assert.All(targets, t => Assert.True(t.Url.Host.EndsWith(".svc.cluster.local") || t.Url.Scheme == "https", t.Name));
+    }
 }

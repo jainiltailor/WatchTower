@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: watchtower
+  labels:
+    app.kubernetes.io/name: watchtower
+spec:
+  # NodePort 30080 is published on this computer as http://localhost:8090 (see infra/main.tf).
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: watchtower
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      nodePort: 30080

@@ -1,4 +1,4 @@
-# Builds WatchTower's local setup from nothing: a kind cluster in Docker and its namespaces.
+# Builds WatchTower's local setup from nothing: a kind cluster in Docker, its namespaces, and WatchTower.
 # Run from PowerShell in the repository root:   .\up.ps1
 # Remove everything again with:                 .\down.ps1
 # Everything runs on this computer and costs nothing.
@@ -31,5 +31,28 @@ Assert-Success 'kubectl config use-context'
 kubectl get nodes
 Assert-Success 'kubectl get nodes'
 
+Write-Step 'Build the WatchTower image and load it into the cluster'
+docker build --tag watchtower:dev .
+Assert-Success 'docker build'
+# kind runs its own container runtime, so the image is copied in rather than pulled from a registry.
+$tar = Join-Path ([System.IO.Path]::GetTempPath()) 'watchtower-image.tar'
+docker save --platform linux/amd64 --output $tar watchtower:dev
+Assert-Success 'docker save'
+docker cp $tar watchtower-control-plane:/watchtower-image.tar
+Assert-Success 'docker cp'
+docker exec watchtower-control-plane ctr --namespace k8s.io images import /watchtower-image.tar
+Assert-Success 'importing the image into the cluster'
+docker exec watchtower-control-plane rm /watchtower-image.tar
+Remove-Item $tar
+
+Write-Step 'Deploy to the cluster'
+kubectl apply -k k8s
+Assert-Success 'kubectl apply'
+# The image tag stays watchtower:dev, so restart to make sure the pod runs the image just built.
+kubectl --namespace watchtower rollout restart deployment/watchtower
+Assert-Success 'kubectl rollout restart'
+kubectl --namespace watchtower rollout status deployment/watchtower --timeout=180s
+Assert-Success 'waiting for WatchTower to be ready'
+
 Write-Host ""
-Write-Host 'The cluster is ready.' -ForegroundColor Green
+Write-Host 'Ready. WatchTower: http://localhost:8090/metrics' -ForegroundColor Green
