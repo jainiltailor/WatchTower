@@ -54,6 +54,7 @@ CLAUDE.md
 *.tfplan
 crash.log
 
-# Kubernetes credentials
+# Kubernetes credentials, including the kubeconfig copy the kind provider writes next to the Terraform files
 kubeconfig
 *.kubeconfig
+infra/*-config
