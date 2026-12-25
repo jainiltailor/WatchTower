@@ -3,6 +3,10 @@ terraform {
 
   # Exact versions, so every run builds the same thing. Update them on purpose, never by accident.
   required_providers {
+    helm = {
+      source  = "hashicorp/helm"
+      version = "3.3.0"
+    }
     kind = {
       source  = "tehcyx/kind"
       version = "0.13.0"

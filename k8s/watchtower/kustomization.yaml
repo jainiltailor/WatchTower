@@ -8,6 +8,7 @@ labels:
 resources:
   - deployment.yaml
   - service.yaml
+  - servicemonitor.yaml
 # The targets file becomes a ConfigMap. Its name gets a hash of the content, so editing targets.yaml
 # and applying again starts a new pod with the new targets.
 configMapGenerator:

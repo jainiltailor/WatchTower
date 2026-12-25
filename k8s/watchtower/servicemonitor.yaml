@@ -1,0 +1,17 @@
+# Tells Prometheus to collect WatchTower's /metrics every 15 seconds, from every ready pod behind the
+# watchtower Service. The Prometheus Operator turns this into Prometheus configuration, so no Prometheus
+# config file lists addresses by hand.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: watchtower
+  labels:
+    app.kubernetes.io/name: watchtower
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: watchtower
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s

@@ -22,6 +22,9 @@ foreach ($address in $inCluster) {
 }
 
 Write-Host '==> Delete the cluster with Terraform' -ForegroundColor Cyan
+# Terraform asks for every variable, even to delete. The Grafana password only matters when installing,
+# so any value will do here and .env is not needed.
+if (-not $env:TF_VAR_grafana_admin_password) { $env:TF_VAR_grafana_admin_password = 'not-needed-to-delete' }
 terraform -chdir=infra destroy -input=false -auto-approve
 Assert-Success 'terraform destroy'
 

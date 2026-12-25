@@ -1,0 +1,30 @@
+# Settings for the kube-prometheus-stack chart on WatchTower's local cluster.
+# Each service is a NodePort that infra/main.tf publishes on this computer (127.0.0.1 only).
+
+prometheus:
+  service:
+    type: NodePort
+    nodePort: 30090          # http://localhost:9090
+  prometheusSpec:
+    # Pick up ServiceMonitors, PodMonitors and rules from every namespace, not only those labelled
+    # for this Helm release, so WatchTower's own ServiceMonitor in its namespace is found.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    # Collect every 15 seconds and check alert rules just as often: WatchTower checks every 15 seconds.
+    scrapeInterval: 15s
+    evaluationInterval: 15s
+
+alertmanager:
+  service:
+    type: NodePort
+    nodePort: 30093          # http://localhost:9093
+
+grafana:
+  service:
+    type: NodePort
+    nodePort: 30300          # http://localhost:3000, user admin, password GRAFANA_ADMIN_PASSWORD from .env
+  sidecar:
+    dashboards:
+      # Load dashboards from labelled ConfigMaps in any namespace (WatchTower's comes in v0.3.0).
+      searchNamespace: ALL
