@@ -1,4 +1,5 @@
-# Builds WatchTower's local setup from nothing: a kind cluster in Docker, its namespaces, and WatchTower.
+# Builds WatchTower's local setup from nothing: a kind cluster in Docker, its namespaces, WatchTower,
+# and SupplyGrid for it to check. Needs a .env file: copy .env.example to .env and fill it in.
 # Run from PowerShell in the repository root:   .\up.ps1
 # Remove everything again with:                 .\down.ps1
 # Everything runs on this computer and costs nothing.
@@ -14,6 +15,8 @@ function Write-Step([string] $text) {
     Write-Host ""
     Write-Host "==> $text" -ForegroundColor Cyan
 }
+
+if (-not (Test-Path .env)) { throw 'No .env file. Copy .env.example to .env and fill it in first.' }
 
 Write-Step 'Check Docker is running'
 docker version --format '{{.Server.Version}}'
@@ -45,6 +48,9 @@ Assert-Success 'importing the image into the cluster'
 docker exec watchtower-control-plane rm /watchtower-image.tar
 Remove-Item $tar
 
+Write-Step 'Create the secrets from .env'
+& .\scripts\New-SupplyGridSecret.ps1
+
 Write-Step 'Deploy to the cluster'
 kubectl apply -k k8s
 Assert-Success 'kubectl apply'
@@ -53,6 +59,11 @@ kubectl --namespace watchtower rollout restart deployment/watchtower
 Assert-Success 'kubectl rollout restart'
 kubectl --namespace watchtower rollout status deployment/watchtower --timeout=180s
 Assert-Success 'waiting for WatchTower to be ready'
+# SQL Server and SupplyGrid's first start (creating the database) can take a few minutes.
+kubectl --namespace supplygrid rollout status deployment/supplygrid-db --timeout=300s
+Assert-Success 'waiting for SupplyGrid''s database'
+kubectl --namespace supplygrid rollout status deployment/supplygrid-api --timeout=300s
+Assert-Success 'waiting for SupplyGrid''s API'
 
 Write-Host ""
-Write-Host 'Ready. WatchTower: http://localhost:8090/metrics' -ForegroundColor Green
+Write-Host 'Ready. WatchTower: http://localhost:8090/metrics   SupplyGrid: http://localhost:8088/health' -ForegroundColor Green

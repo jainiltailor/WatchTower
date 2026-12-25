@@ -1,0 +1,13 @@
+# SupplyGrid, the first service WatchTower checks: its published API image and SQL Server, set up like
+# SupplyGrid's own compose.yaml. The background worker is left out: WatchTower only checks the API.
+# The secret supplygrid-secrets is not here: up.ps1 creates it from .env, so no password is ever in Git.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: supplygrid
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: supplygrid
+    includeSelectors: false
+resources:
+  - database.yaml
+  - api.yaml
