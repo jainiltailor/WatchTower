@@ -50,6 +50,19 @@ spec:
             initialDelaySeconds: 10
             periodSeconds: 15
             failureThreshold: 3
+          # JK's part, from a measurement: WatchTower checking 50 targets every 15 seconds used 40 MiB of
+          # memory and about 3% of one CPU (docker stats, with a 256 MiB limit).
+          # - requests: what the scheduler reserves on the node. Above the measured use, with room to grow.
+          # - memory limit: twice the request. Going over it kills the pod (OOMKilled), so it must sit
+          #   well above normal use; .NET also sizes its heap to stay under it.
+          # - CPU limit: going over it only slows the pod down (throttling). 250m covers the start-up burst.
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
