@@ -1,5 +1,5 @@
-# Builds WatchTower's local setup from nothing: a kind cluster in Docker, its namespaces, WatchTower,
-# and SupplyGrid for it to check. Needs a .env file: copy .env.example to .env and fill it in.
+# Builds WatchTower's local setup from nothing: a kind cluster in Docker, its namespaces, Prometheus and
+# Grafana, WatchTower, and SupplyGrid for it to check. Needs a .env file: copy .env.example to .env and fill it in.
 # Run from PowerShell in the repository root:   .\up.ps1
 # Remove everything again with:                 .\down.ps1
 # Everything runs on this computer and costs nothing.
@@ -22,7 +22,13 @@ Write-Step 'Check Docker is running'
 docker version --format '{{.Server.Version}}'
 Assert-Success 'Docker (start Docker Desktop first)'
 
-Write-Step 'Create the cluster and namespaces with Terraform'
+# Terraform reads TF_VAR_<name> environment variables as its variables.
+$grafanaPassword = Get-Content .env | Where-Object { $_ -match '^\s*GRAFANA_ADMIN_PASSWORD\s*=' } |
+    ForEach-Object { ($_ -split '=', 2)[1].Trim() } | Select-Object -First 1
+if (-not $grafanaPassword) { throw 'GRAFANA_ADMIN_PASSWORD is empty in .env. See .env.example.' }
+$env:TF_VAR_grafana_admin_password = $grafanaPassword
+
+Write-Step 'Create the cluster, namespaces, Prometheus and Grafana with Terraform (first run: about 5 minutes)'
 terraform -chdir=infra init -input=false
 Assert-Success 'terraform init'
 terraform -chdir=infra apply -input=false -auto-approve
@@ -66,4 +72,8 @@ kubectl --namespace supplygrid rollout status deployment/supplygrid-api --timeou
 Assert-Success 'waiting for SupplyGrid''s API'
 
 Write-Host ""
-Write-Host 'Ready. WatchTower: http://localhost:8090/metrics   SupplyGrid: http://localhost:8088/health' -ForegroundColor Green
+Write-Host 'Ready.' -ForegroundColor Green
+Write-Host '  WatchTower:  http://localhost:8090/metrics'
+Write-Host '  SupplyGrid:  http://localhost:8088/health'
+Write-Host '  Prometheus:  http://localhost:9090/targets'
+Write-Host '  Grafana:     http://localhost:3000  (user admin, password from .env)'
