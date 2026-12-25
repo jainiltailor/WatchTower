@@ -1,0 +1,117 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: supplygrid-api
+  labels:
+    app.kubernetes.io/name: supplygrid-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: supplygrid-api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: supplygrid-api
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        runAsGroup: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      # The API creates its database on start-up, so wait until SQL Server accepts connections.
+      initContainers:
+        - name: wait-for-database
+          image: busybox:1.37.0
+          command: ["sh", "-c", "until nc -z -w 2 supplygrid-db 1433; do echo waiting for supplygrid-db; sleep 2; done"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 8Mi
+            limits:
+              memory: 16Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+      containers:
+        - name: api
+          # SupplyGrid's image as published by its own CI, pinned to one build (commit 5cf6208b6c15).
+          image: ghcr.io/jainiltailor/supplygrid-api:5cf6208b6c15
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: ASPNETCORE_ENVIRONMENT
+              value: Development
+            - name: Database__MigrateOnStartup
+              value: "true"
+            - name: Authentication__Mode
+              value: Development
+            - name: ConnectionStrings__Database
+              valueFrom:
+                secretKeyRef:
+                  name: supplygrid-secrets
+                  key: ConnectionStrings__Database
+            - name: Authentication__Development__SigningKey
+              valueFrom:
+                secretKeyRef:
+                  name: supplygrid-secrets
+                  key: Authentication__Development__SigningKey
+          ports:
+            - name: http
+              containerPort: 8080
+          startupProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+            failureThreshold: 24
+          # Readiness uses /health, which checks the database too: no traffic while the database is away.
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          # Liveness only asks "is the process answering?". If it used /health, a database outage would
+          # restart a healthy API over and over, which fixes nothing.
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 384Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: supplygrid-api
+  labels:
+    app.kubernetes.io/name: supplygrid-api
+spec:
+  # NodePort 30088 is published on this computer as http://localhost:8088 (see infra/main.tf).
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: supplygrid-api
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      nodePort: 30088
