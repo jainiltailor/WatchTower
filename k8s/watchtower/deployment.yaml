@@ -1,0 +1,83 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: watchtower
+  labels:
+    app.kubernetes.io/name: watchtower
+spec:
+  # One copy: two would check every target twice and double every metric.
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: watchtower
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: watchtower
+    spec:
+      # Longer than WatchTower's own 10-second shutdown, so it can stop cleanly before being killed.
+      terminationGracePeriodSeconds: 15
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        runAsGroup: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: watchtower
+          # Built and loaded into the cluster by up.ps1; never pulled from a registry.
+          image: watchtower:dev
+          imagePullPolicy: Never
+          env:
+            - name: WatchTower__TargetsFile
+              value: /config/targets.yaml
+          ports:
+            - name: http
+              containerPort: 8080
+          # Readiness: in the Service (and scraped by Prometheus) only once every target was checked once.
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 1
+          # Liveness: restart only if WatchTower stops producing results. A down target never restarts it.
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            failureThreshold: 3
+          # JK's part, from a measurement: WatchTower checking 50 targets every 15 seconds used 40 MiB of
+          # memory and about 3% of one CPU (docker stats, with a 256 MiB limit).
+          # - requests: what the scheduler reserves on the node. Above the measured use, with room to grow.
+          # - memory limit: twice the request. Going over it kills the pod (OOMKilled), so it must sit
+          #   well above normal use; .NET also sizes its heap to stay under it.
+          # - CPU limit: going over it only slows the pod down (throttling). 250m covers the start-up burst.
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: targets
+              mountPath: /config
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: targets
+          configMap:
+            name: watchtower-targets
+        # The root filesystem is read-only; .NET still needs somewhere to write temporary files.
+        - name: tmp
+          emptyDir: {}

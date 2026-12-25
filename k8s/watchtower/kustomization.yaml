@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: watchtower
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: watchtower
+    includeSelectors: false
+resources:
+  - deployment.yaml
+  - service.yaml
+# The targets file becomes a ConfigMap. Its name gets a hash of the content, so editing targets.yaml
+# and applying again starts a new pod with the new targets.
+configMapGenerator:
+  - name: watchtower-targets
+    files:
+      - targets.yaml
