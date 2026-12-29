@@ -91,3 +91,17 @@ jobs:
             -strict -summary -kubernetes-version 1.35.1 \
             -schema-location default \
             -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+
+  alerts:
+    name: Alert rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the rules
+        run: docker run --rm -v "$PWD/alerts:/alerts:ro" --entrypoint promtool prom/prometheus:v3.10.0 check rules /alerts/watchtower-rules.yaml
+
+      # Each alert must fire when it should and stay quiet when it should not.
+      - name: Test the rules
+        run: docker run --rm -v "$PWD/alerts:/alerts:ro" --entrypoint promtool prom/prometheus:v3.10.0 test rules /alerts/tests/watchtower-rules.test.yaml

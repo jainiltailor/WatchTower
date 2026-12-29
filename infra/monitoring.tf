@@ -18,7 +18,16 @@ resource "helm_release" "monitoring" {
   chart      = "kube-prometheus-stack"
   version    = "96.9.4"
 
-  values = [file("${path.module}/values/kube-prometheus-stack.yaml")]
+  values = [
+    file("${path.module}/values/kube-prometheus-stack.yaml"),
+    # WatchTower's alert rules, kept in Prometheus's own format in alerts/ so promtool can test them.
+    # The chart turns them into a PrometheusRule resource.
+    yamlencode({
+      additionalPrometheusRulesMap = {
+        watchtower = yamldecode(file("${path.module}/../alerts/watchtower-rules.yaml"))
+      }
+    }),
+  ]
 
   set_sensitive = [
     {
