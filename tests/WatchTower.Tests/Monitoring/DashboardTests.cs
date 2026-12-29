@@ -59,6 +59,17 @@ public partial class DashboardTests
         Assert.All(Queries.Where(q => q.Contains("watchtower_")), q => Assert.Contains("target=~\"$target\"", q));
     }
 
+    [Theory]
+    [InlineData("24h")]
+    [InlineData("7d")]
+    public void Shows_uptime_over(string range)
+    {
+        // Summed across series: a WatchTower restart starts a new series, and averaging each one alone
+        // would show a target twice with different uptimes.
+        Assert.Contains(Queries, q => q.Contains("sum by (target) (sum_over_time(watchtower_target_up")
+            && q.Contains("count_over_time(watchtower_target_up") && q.Contains($"[{range}]"));
+    }
+
     // Metric names: watchtower_* or ALERTS, followed by a label list or a space.
     [GeneratedRegex(@"\b(watchtower_[a-z_]+|ALERTS)\b")]
     private static partial Regex MetricName();
