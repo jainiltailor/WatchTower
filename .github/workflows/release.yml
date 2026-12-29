@@ -43,9 +43,18 @@ jobs:
       - name: Log in to GitHub's container registry
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
 
+      # JK's part: the tags each release creates.
+      # - 1.0.0: the exact version. Never moves, so a deployment pinned to it always runs the same image.
+      # - 1.0: the newest patch release of 1.0. Moves forward with bug fixes only, for those who want them.
+      # - the 12-character commit id: ties the image to the exact code it was built from, the same
+      #   style as SupplyGrid's images.
+      # No "latest": it moves on every release, so "latest" today and "latest" next month are different
+      # images, and this project pins every version it uses.
       - name: Tag and push
         run: |
           image="${{ steps.names.outputs.image }}"
           version="${{ steps.names.outputs.version }}"
-          docker tag watchtower:release "$image:$version"
-          docker push "$image:$version"
+          for tag in "$version" "${version%.*}" "${GITHUB_SHA::12}"; do
+            docker tag watchtower:release "$image:$tag"
+            docker push "$image:$tag"
+          done
