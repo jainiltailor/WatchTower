@@ -15,3 +15,10 @@ configMapGenerator:
   - name: watchtower-targets
     files:
       - targets.yaml
+  # The Grafana dashboard. Grafana's sidecar loads every ConfigMap labelled grafana_dashboard: "1".
+  - name: watchtower-dashboard
+    files:
+      - dashboards/watchtower.json
+    options:
+      labels:
+        grafana_dashboard: "1"
