@@ -37,3 +37,27 @@ So an outage should be emailed after 70 to 115 seconds. The resolved email is qu
 
 | Date | Drill | Alert | Alert email after stopping | Ready again after starting | Resolved email after starting |
 |---|---|---|---|---|---|
+| 2026-12-23 20:58 | api | TargetDown | 81 s | 11 s | 58 s |
+| 2026-12-23 21:02 | database | TargetDown | 115 s | 16 s | 58 s |
+| 2026-12-23 21:11 | watchtower | WatchTowerDown | 106 s | 7 s | 58 s |
+
+All three alert emails arrived within the 2-minute target, and all three resolved emails within 2 minutes of the part being started again. The database drill was the slowest to alert, at 115 seconds, still inside the 70 to 115 seconds the chain of waits above allows.
+
+### Other measurements
+
+| What | Result | How it was measured |
+|---|---|---|
+| False alarms on a healthy system | None in 2 hours: 0 alerts fired or pending, 0 emails | `Watch-Healthy.ps1 -Minutes 120`, 2026-12-24 09:00 to 11:00 |
+| WatchTower with 50 targets every 15 seconds | 50.1 MiB of memory at most, 0.016 CPU cores on average, all 50 targets up | 7 minutes in the cluster, from the kubelet's container metrics in Prometheus, 2026-12-24 |
+| Rebuild from no cluster | 500 seconds, with the container images already downloaded | `up.ps1` timed with `Measure-Command`, 2026-12-23 |
+| Removal | Nothing left: no container, kubectl context or Terraform resource | `down.ps1`'s own checks, every time it ran |
+
+The 50-target memory result is just over the brief's target of under 50 MB (50.1 MiB is about 52.5 MB). It is well inside the pod's 128 Mi limit, so nothing was changed.
+
+## What the drills found
+
+- **Alerts that fired after the outage was over.** Failed and timed-out checks stayed inside the rules' windows (10 minutes for `HighFailureRate`, 5 for `SlowResponse`), so both rules fired minutes after the target had recovered. Fixed: `HighFailureRate` needs the target to go down and up at least twice, and `SlowResponse` needs it to have been up for the whole 5 minutes. Each case has a promtool test.
+- **A restart loop on a busy node.** With the node short of CPU, WatchTower started slowly, its probes timed out after the default 1 second, and the liveness probe restarted it 4 times in 9 minutes. Fixed with a startup probe, longer probe timeouts and a 500m CPU limit. On the next rebuild it started with no restarts.
+- **`down.ps1` failed after Docker restarted.** Terraform refreshed the cluster's state first, which needs the node running. Fixed: it deletes without refreshing.
+- **Start-up alerts.** Right after `up.ps1`, `WatchTowerDown` and `TargetDown` each fired for about a minute while the parts were still starting. They were correct, so this was left as it is.
+- **Two outages in 10 minutes count as on and off.** Running the API and database drills a few minutes apart made `HighFailureRate` fire for SupplyGrid. That is the rule doing its job; wait 10 minutes between drills.
