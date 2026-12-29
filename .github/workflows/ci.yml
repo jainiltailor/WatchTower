@@ -105,3 +105,15 @@ jobs:
       # Each alert must fire when it should and stay quiet when it should not.
       - name: Test the rules
         run: docker run --rm -v "$PWD/alerts:/alerts:ro" --entrypoint promtool prom/prometheus:v3.10.0 test rules /alerts/tests/watchtower-rules.test.yaml
+
+      - name: Check the Alertmanager settings
+        run: docker run --rm -v "$PWD/alerts:/alerts:ro" --entrypoint amtool prom/alertmanager:v0.31.0 check-config /alerts/alertmanager.yaml
+
+      # Every WatchTower alert must reach the Mailpit receiver.
+      - name: Test alert routing
+        run: |
+          for alert in TargetDown SlowResponse HighFailureRate WatchTowerDown; do
+            docker run --rm -v "$PWD/alerts:/alerts:ro" --entrypoint amtool prom/alertmanager:v0.31.0 \
+              config routes test --config.file=/alerts/alertmanager.yaml --verify.receivers=mailpit \
+              alertname="$alert" target=supplygrid-health
+          done

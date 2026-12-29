@@ -1,0 +1,41 @@
+# Alertmanager: groups related alerts, holds back alerts that another alert already explains, and
+# sends each group as an email to Mailpit, a free inbox running in the cluster (http://localhost:8025).
+# Terraform loads this file into the kube-prometheus-stack chart. Check it with amtool (see alerts/README.md).
+
+global:
+  smtp_smarthost: mailpit.monitoring.svc.cluster.local:1025
+  smtp_from: watchtower@localhost
+  # Mailpit inside the cluster has no TLS; a real mail server would.
+  smtp_require_tls: false
+
+route:
+  receiver: mailpit
+  # No sub-routes: every alert goes to mailpit. Written out on purpose, because the chart merges these
+  # settings into its own defaults, which route a "Watchdog" alert to a "null" receiver that does not
+  # exist here; Alertmanager would then reject the whole file and keep its old settings.
+  routes: []
+  # One email per alert and target: "TargetDown for supplygrid-health" is one conversation.
+  group_by: [alertname, target]
+  # JK's part: the timing.
+  # group_wait: wait 10 seconds after the first alert of a new group, so alerts that start together
+  #   arrive in one email. Short, because the goal is an email within 2 minutes of an outage.
+  group_wait: 10s
+  # group_interval: after that, send changes to a group (a new alert joining, or one resolving) at most
+  #   once a minute, so a resolved email arrives quickly too.
+  group_interval: 1m
+  # repeat_interval: remind about a problem that is still going on every 4 hours, not every few minutes:
+  #   enough to show it is not forgotten, without training people to ignore the inbox.
+  repeat_interval: 4h
+
+receivers:
+  - name: mailpit
+    email_configs:
+      - to: oncall@localhost
+        # Also send an email when the problem is over, so nobody keeps working on a fixed problem.
+        send_resolved: true
+
+inhibit_rules:
+  # A target that is down is also slow and failing; only the TargetDown email is useful.
+  - source_matchers: [alertname = TargetDown]
+    target_matchers: ['alertname =~ "SlowResponse|HighFailureRate"']
+    equal: [target]
