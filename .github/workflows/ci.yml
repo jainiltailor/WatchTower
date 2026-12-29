@@ -117,3 +117,28 @@ jobs:
               config routes test --config.file=/alerts/alertmanager.yaml --verify.receivers=mailpit \
               alertname="$alert" target=supplygrid-health
           done
+
+  smoke-test:
+    name: Smoke test on kind
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      # The same Terraform code as up.ps1, but only the cluster and namespaces: the monitoring chart is
+      # not needed to prove WatchTower runs. The state stays on the runner and is thrown away with it.
+      - name: Create the cluster
+        working-directory: infra
+        env:
+          TF_VAR_grafana_admin_password: not-used-in-ci
+        run: |
+          terraform init -input=false
+          terraform apply -input=false -auto-approve -target=kubernetes_namespace_v1.this
+
+      - name: Deploy WatchTower and check its metrics
+        run: bash scripts/smoke-test.sh
