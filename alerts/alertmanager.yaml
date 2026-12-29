@@ -16,6 +16,16 @@ route:
   routes: []
   # One email per alert and target: "TargetDown for supplygrid-health" is one conversation.
   group_by: [alertname, target]
+  # JK's part: the timing.
+  # group_wait: wait 10 seconds after the first alert of a new group, so alerts that start together
+  #   arrive in one email. Short, because the goal is an email within 2 minutes of an outage.
+  group_wait: 10s
+  # group_interval: after that, send changes to a group (a new alert joining, or one resolving) at most
+  #   once a minute, so a resolved email arrives quickly too.
+  group_interval: 1m
+  # repeat_interval: remind about a problem that is still going on every 4 hours, not every few minutes:
+  #   enough to show it is not forgotten, without training people to ignore the inbox.
+  repeat_interval: 4h
 
 receivers:
   - name: mailpit
