@@ -1,78 +1,122 @@
 # WatchTower
 
-Uptime checks, alerts and a Grafana dashboard for web services, on a local Kubernetes cluster built with Terraform.
+Uptime checks, alerts and a Grafana dashboard for web services, on a local Kubernetes cluster that one command builds and one command removes.
 
-WatchTower checks websites and APIs on a schedule (starting with [SupplyGrid](https://github.com/jainiltailor/SupplyGrid)), records whether each one is up and how fast it answered, and publishes the results as Prometheus metrics. When a target goes down, slows down or keeps failing, Prometheus raises an alert and Alertmanager sends an email to a local inbox. A Grafana dashboard shows status, uptime and response times. See [the plan](docs/PROJECT_BRIEF.md) and [the task list](docs/TASKS.md).
+WatchTower checks websites and APIs on a schedule, starting with [SupplyGrid](https://github.com/jainiltailor/SupplyGrid), and records whether each one is up and how fast it answered. Prometheus collects the results, raises an alert when a service goes down, slows down or keeps failing, and Alertmanager sends the alert as an email. Grafana shows status, uptime and response times on one page. Everything runs on one computer and costs nothing: no cloud account and no paid service.
 
-Everything runs on your own computer and costs nothing: no cloud account and no paid service.
+![The WatchTower dashboard in Grafana after 2 hours of checks. SupplyGrid's uptime is below 100% only because of its first minutes while starting up.](docs/images/dashboard.png)
 
-## Run it on Kubernetes
+## What it shows
 
-Needs Docker Desktop (with about 4 GB of memory for Docker), Terraform 1.17 and kubectl.
+- **A checker service in .NET 10:** one timer per target, timeouts on every check, failures sorted by reason, Prometheus metrics, liveness and readiness endpoints, and 56 automated tests.
+- **Kubernetes done properly:** probes, resource requests and limits from measurement, non-root containers with read-only filesystems, secrets created from an ignored `.env` file, and manifests checked with kubeconform in CI.
+- **Infrastructure as code:** Terraform creates the kind cluster, the namespaces and the Prometheus, Alertmanager and Grafana Helm chart, with every version pinned. `up.ps1` builds everything; `down.ps1` removes it and proves nothing is left.
+- **Alerts that are tested, not hoped for:** every rule has promtool tests for firing and for staying quiet, and scripted failure drills measure how long an outage takes to reach the inbox.
+- **CI and releases:** GitHub Actions builds, tests and lints everything, runs a smoke test on a real kind cluster for every pull request, and publishes the image to GitHub's container registry for each release.
 
-1. Copy `.env.example` to `.env` and fill in the three values. Git ignores `.env`.
-2. Build everything from nothing: a kind cluster, Prometheus, Alertmanager and Grafana, Mailpit, SupplyGrid and WatchTower.
+## How it works
 
-   ```powershell
-   .\up.ps1
-   ```
+```mermaid
+flowchart LR
+    subgraph cluster["kind cluster, built by Terraform"]
+        subgraph sg["namespace supplygrid"]
+            api["SupplyGrid API"] --> db[("SQL Server")]
+        end
+        subgraph wt["namespace watchtower"]
+            checker["WatchTower<br/>checks every 15 s"]
+        end
+        subgraph mon["namespace monitoring"]
+            prom["Prometheus<br/>metrics and alert rules"]
+            am["Alertmanager<br/>groups and routes"]
+            mail["Mailpit<br/>local inbox"]
+            graf["Grafana<br/>dashboard"]
+        end
+    end
+    web["example.com"]
+    checker -- "GET /health, /products" --> api
+    checker -- "GET /" --> web
+    prom -- "scrapes /metrics" --> checker
+    prom -- "firing alerts" --> am
+    am -- "email" --> mail
+    graf -- "queries" --> prom
+```
 
-3. Remove it all again, and check nothing is left:
-
-   ```powershell
-   .\down.ps1
-   ```
-
-| Address | What it is |
-|---|---|
-| http://localhost:8090/metrics | WatchTower's metrics |
-| http://localhost:8088/health | SupplyGrid, the service being checked |
-| http://localhost:9090/targets | Prometheus: what it collects, and whether each source is up |
-| http://localhost:3000 | Grafana (user `admin`, password from `.env`): open the **WatchTower** dashboard |
-| http://localhost:9093 | Alertmanager: alerts firing now |
-| http://localhost:8025 | Mailpit: the inbox where alert emails arrive |
-
-All addresses are published on 127.0.0.1 only, so nothing is reachable from other computers.
-
-How the parts fit together: Terraform ([infra/](infra)) creates the cluster, the namespaces and the kube-prometheus-stack Helm chart. The apps are plain Kubernetes YAML in [k8s/](k8s), applied with Kustomize. A ServiceMonitor tells Prometheus to collect WatchTower's metrics every 15 seconds.
-
-Measured with `docker stats` before moving to the cluster: with 50 targets checked every 15 seconds, WatchTower used 40 MiB of memory and about 3% of one CPU core, so its pod asks for 64 Mi of memory and is limited to 128 Mi.
+1. WatchTower checks each target on its own timer and records `watchtower_target_up`, a response-time histogram and failures by reason.
+2. Prometheus collects those metrics every 15 seconds, found through a ServiceMonitor.
+3. Alert rules turn a lasting problem into an alert, such as a target down for 1 minute.
+4. Alertmanager groups alerts by alert and target, holds back alerts another one already explains, and emails both the problem and its resolution to Mailpit.
+5. Grafana reads the same metrics for the dashboard, which is JSON in Git loaded from a labelled ConfigMap.
 
 ## Alerts
 
 | Alert | When it fires | Severity |
 |---|---|---|
 | `TargetDown` | A target failed its checks for 1 minute | critical |
-| `SlowResponse` | 95% of a target's checks took over 1 second, for 5 minutes | warning |
-| `HighFailureRate` | Over 20% of a target's checks failed in 10 minutes, for 5 minutes | warning |
+| `SlowResponse` | 95% of a target's checks took over 1 second while it stayed up, for 5 minutes | warning |
+| `HighFailureRate` | Over 20% of a target's checks failed in 10 minutes, and it went down and up at least twice, for 5 minutes | warning |
 | `WatchTowerDown` | Prometheus could not collect WatchTower's metrics for 1 minute | critical |
 
-The rules are in [alerts/watchtower-rules.yaml](alerts/watchtower-rules.yaml) and every rule has promtool tests that run in CI ([alerts/README.md](alerts/README.md)). Alertmanager groups alerts by alert and target, holds back `SlowResponse` and `HighFailureRate` while the same target is down, and emails both the alert and its resolution.
+![An alert email in Mailpit: WatchTowerDown, sent while the cluster was starting](docs/images/alert-email.png)
 
-Measured on the local cluster: after SupplyGrid's API was stopped, the `TargetDown` email arrived in Mailpit 75 seconds later; after it was started again, the resolved email arrived 60 seconds later.
+The rules are in [alerts/watchtower-rules.yaml](alerts/watchtower-rules.yaml), with their tests in [alerts/tests](alerts/tests).
 
-## Run the checker on its own
+## Measured results
 
-Needs the .NET 10 SDK. From the repository root:
+Measured on the local cluster ([how, and the full results](docs/DRILLS.md)):
 
-```powershell
-dotnet run --project src/WatchTower -- --once     # check every target once and print the results
-dotnet run --project src/WatchTower               # keep checking; metrics at http://localhost:5000/metrics
-```
+| Measure | Target | Result |
+|---|---|---|
+| Alert email after SupplyGrid's API stops | under 2 minutes | 81 seconds |
+| Alert email after SupplyGrid's database stops | under 2 minutes | 115 seconds |
+| Alert email after WatchTower itself stops | under 2 minutes | 106 seconds |
+| Resolved email after the part starts again | under 2 minutes | 58 seconds, in all three drills |
+| False alarms on a healthy system | none in 2 hours | none: 0 alerts, 0 emails |
+| WatchTower's memory with 50 targets every 15 seconds | under 50 MB | 50.1 MiB at most (about 52.5 MB), so just over |
+| `up.ps1` from no cluster to a working dashboard | under 10 minutes | 500 seconds, with images already downloaded |
+| `down.ps1` leaves nothing behind | nothing left | nothing left, checked by the script itself |
 
-The targets are in [config/targets.yaml](config/targets.yaml); the cluster uses [k8s/watchtower/targets.yaml](k8s/watchtower/targets.yaml).
+The drills also found problems that every unit test had missed, now fixed: `HighFailureRate` and `SlowResponse` fired after an outage was already over; on a busy node the liveness probe restarted WatchTower again and again while it was starting; and after a Docker restart `down.ps1` could not remove the stopped cluster. Taking the dashboard screenshot found one more: the uptime panels showed a target twice after WatchTower restarted.
 
-| Endpoint | What it shows |
+## Run it
+
+Needs Docker Desktop, Terraform 1.17 and kubectl, on Windows with PowerShell. The whole cluster used 2.9 GiB of memory (measured with `docker stats`), so give Docker enough to spare.
+
+1. Copy `.env.example` to `.env` and fill in the three values. Git ignores `.env`.
+2. Build everything from nothing:
+
+   ```powershell
+   .\up.ps1
+   ```
+
+3. Open the parts. Every address is published on 127.0.0.1 only.
+
+   | Address | What it is |
+   |---|---|
+   | http://localhost:3000 | Grafana (user `admin`, password from `.env`): the **WatchTower** dashboard |
+   | http://localhost:8025 | Mailpit: the inbox where alert emails arrive |
+   | http://localhost:9090/alerts | Prometheus: alert rules and their state |
+   | http://localhost:9093 | Alertmanager: alerts firing now |
+   | http://localhost:8090/metrics | WatchTower's metrics |
+   | http://localhost:8088/health | SupplyGrid, the service being checked |
+
+4. Break something and watch the alert arrive: `.\drills\Invoke-Drill.ps1 -Drill api`
+5. Remove it all, and check nothing is left: `.\down.ps1`
+
+To run only the checker, with the .NET 10 SDK: `dotnet run --project src/WatchTower -- --once` checks every target in [config/targets.yaml](config/targets.yaml) once and prints the results. `dotnet test` runs the tests.
+
+The image is published as `ghcr.io/jainiltailor/watchtower:<version>` for each release.
+
+## Repository layout
+
+| Folder | What is in it |
 |---|---|
-| `/metrics` | `watchtower_target_up`, `watchtower_check_duration_seconds` and `watchtower_check_failures_total`, by target |
-| `/healthz` | Whether WatchTower itself is still checking (liveness) |
-| `/readyz` | Whether every target has been checked at least once (readiness) |
-
-## Run the tests
-
-```powershell
-dotnet test
-```
+| [src/WatchTower](src/WatchTower) | The checker service |
+| [tests](tests) | Automated tests, including the dashboard and targets-file checks |
+| [infra](infra) | Terraform: the kind cluster, namespaces and the monitoring Helm chart |
+| [k8s](k8s) | Kubernetes manifests for WatchTower, SupplyGrid and Mailpit, and the dashboard |
+| [alerts](alerts) | Alert rules, their tests and the Alertmanager settings |
+| [drills](drills) | Failure drills and the false-alarm watcher |
+| [docs](docs) | The project brief, task list and drill results |
 
 ## How it was built
 
