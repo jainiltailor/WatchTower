@@ -25,9 +25,14 @@ groups:
       # bucket edge at exactly 1 second. 5 minutes, because slowness matters less than an outage.
       - alert: SlowResponse
         expr: |
-          histogram_quantile(0.95,
-            sum by (target, le) (rate(watchtower_check_duration_seconds_bucket[5m]))
-          ) > 1
+          (
+            histogram_quantile(0.95,
+              sum by (target, le) (rate(watchtower_check_duration_seconds_bucket[5m]))
+            ) > 1
+          )
+          # Only for targets that were up for the whole 5 minutes: slow and down are different problems.
+          # Found in the drills: timed-out checks from an outage kept this firing after recovery.
+          and on (target) min_over_time(watchtower_target_up[5m]) == 1
         for: 5m
         labels:
           severity: warning
@@ -39,9 +44,14 @@ groups:
 
       - alert: HighFailureRate
         expr: |
-          sum by (target) (rate(watchtower_check_failures_total[10m]))
-            / sum by (target) (rate(watchtower_check_duration_seconds_count[10m]))
-            > 0.2
+          (
+            sum by (target) (rate(watchtower_check_failures_total[10m]))
+              / sum by (target) (rate(watchtower_check_duration_seconds_count[10m]))
+              > 0.2
+          )
+          # Only for targets going up and down: at least 4 changes (two outages) in 10 minutes. One
+          # outage is TargetDown's job; without this, its failures kept this rule firing after recovery.
+          and on (target) changes(watchtower_target_up[10m]) >= 4
         for: 5m
         labels:
           severity: warning
@@ -49,7 +59,7 @@ groups:
           summary: "{{ $labels.target }} fails {{ $value | humanizePercentage }} of its checks"
           description: >-
             More than 20% of the checks of {{ $labels.target }} failed over the last 10 minutes,
-            without it being down for a whole minute: it is failing on and off.
+            and it went down and up again at least twice: it is failing on and off.
             See the failures by reason on the WatchTower dashboard.
 
       - alert: WatchTowerDown

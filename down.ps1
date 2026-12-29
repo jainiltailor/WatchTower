@@ -25,7 +25,9 @@ Write-Host '==> Delete the cluster with Terraform' -ForegroundColor Cyan
 # Terraform asks for every variable, even to delete. The Grafana password only matters when installing,
 # so any value will do here and .env is not needed.
 if (-not $env:TF_VAR_grafana_admin_password) { $env:TF_VAR_grafana_admin_password = 'not-needed-to-delete' }
-terraform -chdir=infra destroy -input=false -auto-approve
+# No refresh first: reading the cluster's state needs its node running, and after a Docker restart it
+# is stopped. Deleting works either way.
+terraform -chdir=infra destroy -input=false -auto-approve -refresh=false
 Assert-Success 'terraform destroy'
 
 Write-Host '==> Check nothing is left' -ForegroundColor Cyan
