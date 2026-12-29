@@ -118,6 +118,14 @@ The image is published as `ghcr.io/jainiltailor/watchtower:<version>` for each r
 | [drills](drills) | Failure drills and the false-alarm watcher |
 | [docs](docs) | The project brief, task list and drill results |
 
+## Why I built it
+
+My first project, SupplyGrid, is an API with a database. Once it was running, the only way to know whether it was still up, or getting slower, was to check it myself. I wanted to learn how platform teams answer that question: with the tools they use at work (Kubernetes, Prometheus, Alertmanager, Grafana and Terraform), set up from code so anyone can rebuild it.
+
+I also wanted to prove the alerts work instead of assuming they do. That is why the project ends with drills that break things on purpose and time the emails. The drills found problems the unit tests had missed: two alert rules that fired after an outage was already over, a probe that kept restarting WatchTower while it was starting, and a clean-up script that failed after Docker restarted.
+
+Everything runs on one computer and costs nothing, so anyone can clone it and see it work.
+
 ## How it was built
 
 Designed and reviewed by Jainil Tailor, and built with AI assistance.
