@@ -1,0 +1,11 @@
+# Mailpit: a free email inbox that runs in the cluster. Alertmanager sends alert emails to it, and they
+# can be read at http://localhost:8025. No outside email service or account is needed.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: watchtower
+    includeSelectors: false
+resources:
+  - mailpit.yaml

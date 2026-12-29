@@ -27,6 +27,12 @@ resource "helm_release" "monitoring" {
         watchtower = yamldecode(file("${path.module}/../alerts/watchtower-rules.yaml"))
       }
     }),
+    # Where alerts go and how they are grouped: emails to Mailpit, kept in alerts/ so amtool can check it.
+    yamlencode({
+      alertmanager = {
+        config = yamldecode(file("${path.module}/../alerts/alertmanager.yaml"))
+      }
+    }),
   ]
 
   set_sensitive = [
