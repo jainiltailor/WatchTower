@@ -54,6 +54,8 @@ tests:
         values: '0+1x60'
       - series: 'watchtower_check_duration_seconds_bucket{target="slow",le="+Inf"}'
         values: '0+1x60'
+      - series: 'watchtower_target_up{target="slow"}'
+        values: '1x60'
     alert_rule_test:
       - eval_time: 4m
         alertname: SlowResponse
@@ -81,8 +83,36 @@ tests:
         values: '0+1x60'
       - series: 'watchtower_check_duration_seconds_bucket{target="fast",le="+Inf"}'
         values: '0+1x60'
+      - series: 'watchtower_target_up{target="fast"}'
+        values: '1x60'
     alert_rule_test:
       - eval_time: 15m
+        alertname: SlowResponse
+        exp_alerts: []
+
+  # Found in the failure drills: during a database outage every check waited for its timeout, and
+  # those slow checks stayed in the 5-minute window, so the rule fired after the target had recovered.
+  - name: SlowResponse stays quiet after an outage of timed-out checks
+    interval: 15s
+    input_series:
+      - series: 'watchtower_check_duration_seconds_bucket{target="recovered",le="0.5"}'
+        values: '0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 16 16 16 16 16 16 16 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72'
+      - series: 'watchtower_check_duration_seconds_bucket{target="recovered",le="1"}'
+        values: '0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 16 16 16 16 16 16 16 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72'
+      - series: 'watchtower_check_duration_seconds_bucket{target="recovered",le="2.5"}'
+        values: '0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 16 16 16 16 16 16 16 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72'
+      - series: 'watchtower_check_duration_seconds_bucket{target="recovered",le="+Inf"}'
+        values: '0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80'
+      - series: 'watchtower_target_up{target="recovered"}'
+        values: '1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: SlowResponse
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: SlowResponse
+        exp_alerts: []
+      - eval_time: 12m
         alertname: SlowResponse
         exp_alerts: []
 
@@ -93,6 +123,9 @@ tests:
         values: '0+1x80'
       - series: 'watchtower_check_failures_total{target="flaky",reason="timeout"}'
         values: '0+0.34x80'
+      # Down for one check, up for two, over and over.
+      - series: 'watchtower_target_up{target="flaky"}'
+        values: '1 0 1 1 0 1 1 0 1 1 0 1 1 0 1 1 0 1 1 0 1 1 0 1 1 0 1 1 0 1 1 0 1 1 0 1 1 0 1 1 0 1 1 0 1 1 0 1 1 0 1 1 0 1 1 0 1 1 0 1 1 0 1 1 0 1 1 0 1 1 0 1 1 0 1 1 0 1 1 0 1'
     alert_rule_test:
       - eval_time: 10m
         alertname: HighFailureRate
@@ -104,7 +137,7 @@ tests:
               summary: flaky fails 34% of its checks
               description: >-
                 More than 20% of the checks of flaky failed over the last 10 minutes,
-                without it being down for a whole minute: it is failing on and off.
+                and it went down and up again at least twice: it is failing on and off.
                 See the failures by reason on the WatchTower dashboard.
 
   - name: HighFailureRate stays quiet when one check in ten fails
@@ -115,6 +148,29 @@ tests:
       - series: 'watchtower_check_failures_total{target="ok",reason="timeout"}'
         values: '0+0.1x80'
     alert_rule_test:
+      - eval_time: 15m
+        alertname: HighFailureRate
+        exp_alerts: []
+
+  # Found in the failure drills: after one outage of a few minutes, the failures stay in the 10-minute
+  # window, so the rule fired minutes after the target had recovered. TargetDown already covered it.
+  - name: HighFailureRate stays quiet after a single 3-minute outage
+    interval: 15s
+    input_series:
+      - series: 'watchtower_check_duration_seconds_count{target="recovered"}'
+        values: '0+1x80'
+      # Up for 4 minutes, down for 3, then up again.
+      - series: 'watchtower_check_failures_total{target="recovered",reason="connection_refused"}'
+        values: '0x16 1+1x11 12x52'
+      - series: 'watchtower_target_up{target="recovered"}'
+        values: '1x16 0x12 1x52'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: HighFailureRate
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: HighFailureRate
+        exp_alerts: []
       - eval_time: 15m
         alertname: HighFailureRate
         exp_alerts: []
