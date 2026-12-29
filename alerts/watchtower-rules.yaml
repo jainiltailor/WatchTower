@@ -1,0 +1,47 @@
+# WatchTower's alert rules, in Prometheus's own rule format, so promtool can test them as they are.
+# Terraform loads this file into the kube-prometheus-stack chart, which creates a PrometheusRule from it.
+# Tests: alerts/tests/watchtower-rules.test.yaml (run them with the command in alerts/README.md).
+#
+# Every alert waits ("for") before firing, so one failed check never wakes anyone up, and every alert
+# says what is wrong and what to check first.
+
+groups:
+  - name: watchtower
+    rules:
+      - alert: TargetDown
+        expr: watchtower_target_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.target }} is down"
+          description: >-
+            Every check of {{ $labels.target }} has failed for at least 1 minute.
+            See the failure reason on the WatchTower dashboard, or run:
+            kubectl --namespace watchtower logs deployment/watchtower
+
+      - alert: HighFailureRate
+        expr: |
+          sum by (target) (rate(watchtower_check_failures_total[10m]))
+            / sum by (target) (rate(watchtower_check_duration_seconds_count[10m]))
+            > 0.2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.target }} fails {{ $value | humanizePercentage }} of its checks"
+          description: >-
+            More than 20% of the checks of {{ $labels.target }} failed over the last 10 minutes,
+            without it being down for a whole minute: it is failing on and off.
+            See the failures by reason on the WatchTower dashboard.
+
+      - alert: WatchTowerDown
+        expr: absent(up{job="watchtower"} == 1)
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: WatchTower is not reporting
+          description: >-
+            Prometheus has not been able to read WatchTower's metrics for 1 minute,
+            so no target is being watched. Run: kubectl --namespace watchtower get pods

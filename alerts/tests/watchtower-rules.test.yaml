@@ -1,0 +1,105 @@
+# promtool unit tests: each alert must fire when it should and stay quiet when it should not.
+# Series values use promtool's notation: "1x4" is 1 repeated 4 more times, "0+1x40" counts up by 1.
+
+rule_files:
+  - ../watchtower-rules.yaml
+
+evaluation_interval: 15s
+
+tests:
+  - name: TargetDown fires once a target has failed for a whole minute
+    interval: 15s
+    input_series:
+      - series: 'watchtower_target_up{target="api"}'
+        values: '1 1 0x10'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: TargetDown
+        exp_alerts: []
+      - eval_time: 1m30s
+        alertname: TargetDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              target: api
+            exp_annotations:
+              summary: api is down
+              description: >-
+                Every check of api has failed for at least 1 minute.
+                See the failure reason on the WatchTower dashboard, or run:
+                kubectl --namespace watchtower logs deployment/watchtower
+
+  - name: TargetDown stays quiet for one failed check, and for a healthy target
+    interval: 15s
+    input_series:
+      - series: 'watchtower_target_up{target="blip"}'
+        values: '1 1 0 1x10'
+      - series: 'watchtower_target_up{target="healthy"}'
+        values: '1x12'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: TargetDown
+        exp_alerts: []
+
+  - name: HighFailureRate fires when a third of the checks fail
+    interval: 15s
+    input_series:
+      - series: 'watchtower_check_duration_seconds_count{target="flaky"}'
+        values: '0+1x80'
+      - series: 'watchtower_check_failures_total{target="flaky",reason="timeout"}'
+        values: '0+0.34x80'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: HighFailureRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              target: flaky
+            exp_annotations:
+              summary: flaky fails 34% of its checks
+              description: >-
+                More than 20% of the checks of flaky failed over the last 10 minutes,
+                without it being down for a whole minute: it is failing on and off.
+                See the failures by reason on the WatchTower dashboard.
+
+  - name: HighFailureRate stays quiet when one check in ten fails
+    interval: 15s
+    input_series:
+      - series: 'watchtower_check_duration_seconds_count{target="ok"}'
+        values: '0+1x80'
+      - series: 'watchtower_check_failures_total{target="ok",reason="timeout"}'
+        values: '0+0.1x80'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: HighFailureRate
+        exp_alerts: []
+
+  - name: WatchTowerDown fires when WatchTower cannot be scraped, and when it is missing
+    interval: 15s
+    input_series:
+      - series: 'up{job="watchtower"}'
+        values: '1x4 0x10'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: WatchTowerDown
+        exp_alerts: []
+      - eval_time: 2m30s
+        alertname: WatchTowerDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: WatchTower is not reporting
+              description: >-
+                Prometheus has not been able to read WatchTower's metrics for 1 minute,
+                so no target is being watched. Run: kubectl --namespace watchtower get pods
+
+  - name: WatchTowerDown stays quiet while WatchTower is scraped
+    interval: 15s
+    input_series:
+      - series: 'up{job="watchtower"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: WatchTowerDown
+        exp_alerts: []
