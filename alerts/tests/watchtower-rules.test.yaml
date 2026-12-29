@@ -41,6 +41,51 @@ tests:
         alertname: TargetDown
         exp_alerts: []
 
+  # JK's part: the slow-response rule must fire for slow checks and stay quiet for fast ones.
+  - name: SlowResponse fires when checks take about 2 seconds for 5 minutes
+    interval: 15s
+    input_series:
+      # Every check lands in the 1 to 2.5 second bucket.
+      - series: 'watchtower_check_duration_seconds_bucket{target="slow",le="0.5"}'
+        values: '0x60'
+      - series: 'watchtower_check_duration_seconds_bucket{target="slow",le="1"}'
+        values: '0x60'
+      - series: 'watchtower_check_duration_seconds_bucket{target="slow",le="2.5"}'
+        values: '0+1x60'
+      - series: 'watchtower_check_duration_seconds_bucket{target="slow",le="+Inf"}'
+        values: '0+1x60'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: SlowResponse
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: SlowResponse
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              target: slow
+            exp_annotations:
+              summary: "slow is slow: 95% of checks take up to 2.425s"
+              description: >-
+                The 95th percentile response time of slow has been over 1 second for 5 minutes.
+                Compare the response-time graph on the WatchTower dashboard with recent changes.
+
+  - name: SlowResponse stays quiet when checks take a quarter of a second
+    interval: 15s
+    input_series:
+      - series: 'watchtower_check_duration_seconds_bucket{target="fast",le="0.25"}'
+        values: '0x60'
+      - series: 'watchtower_check_duration_seconds_bucket{target="fast",le="0.5"}'
+        values: '0+1x60'
+      - series: 'watchtower_check_duration_seconds_bucket{target="fast",le="1"}'
+        values: '0+1x60'
+      - series: 'watchtower_check_duration_seconds_bucket{target="fast",le="+Inf"}'
+        values: '0+1x60'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: SlowResponse
+        exp_alerts: []
+
   - name: HighFailureRate fires when a third of the checks fail
     interval: 15s
     input_series:

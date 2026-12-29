@@ -20,6 +20,23 @@ groups:
             See the failure reason on the WatchTower dashboard, or run:
             kubectl --namespace watchtower logs deployment/watchtower
 
+      # JK's part. 95th percentile, not average: the average hides the slow checks people notice.
+      # 1 second, because SupplyGrid normally answers in tens of milliseconds and the histogram has a
+      # bucket edge at exactly 1 second. 5 minutes, because slowness matters less than an outage.
+      - alert: SlowResponse
+        expr: |
+          histogram_quantile(0.95,
+            sum by (target, le) (rate(watchtower_check_duration_seconds_bucket[5m]))
+          ) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.target }} is slow: 95% of checks take up to {{ $value | humanizeDuration }}"
+          description: >-
+            The 95th percentile response time of {{ $labels.target }} has been over 1 second for 5 minutes.
+            Compare the response-time graph on the WatchTower dashboard with recent changes.
+
       - alert: HighFailureRate
         expr: |
           sum by (target) (rate(watchtower_check_failures_total[10m]))
