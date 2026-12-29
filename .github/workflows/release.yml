@@ -1,0 +1,60 @@
+name: Release
+
+# Runs when JK pushes a version tag such as v1.0.0 (the release step does this).
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+  packages: write   # to publish the image to GitHub's container registry
+
+jobs:
+  publish:
+    name: Publish the image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Work out the version and image name
+        id: names
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"   # registry names must be lower case
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/$owner/watchtower" >> "$GITHUB_OUTPUT"
+
+      - name: Build the image
+        run: |
+          docker build \
+            --label org.opencontainers.image.source="https://github.com/${GITHUB_REPOSITORY}" \
+            --label org.opencontainers.image.description="WatchTower: uptime checks with Prometheus metrics" \
+            --label org.opencontainers.image.version="${{ steps.names.outputs.version }}" \
+            --label org.opencontainers.image.revision="${GITHUB_SHA}" \
+            --tag watchtower:release .
+
+      # Stops a release whose tag does not match the version in Directory.Build.props.
+      - name: Check the image prints the tag's version
+        run: |
+          printed=$(docker run --rm watchtower:release --version)
+          echo "$printed"
+          test "$printed" = "watchtower ${{ steps.names.outputs.version }}"
+
+      - name: Log in to GitHub's container registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
+
+      # JK's part: the tags each release creates.
+      # - 1.0.0: the exact version. Never moves, so a deployment pinned to it always runs the same image.
+      # - 1.0: the newest patch release of 1.0. Moves forward with bug fixes only, for those who want them.
+      # - the 12-character commit id: ties the image to the exact code it was built from, the same
+      #   style as SupplyGrid's images.
+      # No "latest": it moves on every release, so "latest" today and "latest" next month are different
+      # images, and this project pins every version it uses.
+      - name: Tag and push
+        run: |
+          image="${{ steps.names.outputs.image }}"
+          version="${{ steps.names.outputs.version }}"
+          for tag in "$version" "${version%.*}" "${GITHUB_SHA::12}"; do
+            docker tag watchtower:release "$image:$tag"
+            docker push "$image:$tag"
+          done
